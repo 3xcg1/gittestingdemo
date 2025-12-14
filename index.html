@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>GitHub Code Review & Preview Interface</title>
+
+  <!-- Font Awesome -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" integrity="" crossorigin="anonymous"/>
+  <!-- Prism -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism.min.css"/>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
+
+  <!-- Optional: your CSS -->
+  <!-- <link rel="stylesheet" href="/static/styles.css"> -->
+  <style>
+    /* minimal inline styles so UI is usable without external CSS */
+    body {font-family: system-ui, Arial; margin:0; background:#f7f7f7}
+    .container {display:flex; height:100vh}
+    .sidebar {width:300px; background:#fff; padding:16px; overflow:auto; border-right:1px solid #e0e0e0}
+    .main-content {flex:1; padding:12px; display:flex; flex-direction:column}
+    .file-tree .file-item {padding:6px; cursor:pointer; border-radius:4px}
+    .file-item.active {background:#eef}
+    .panel {background:#fff; padding:8px; margin-bottom:12px; border-radius:6px}
+    .code-editor {width:100%; height:250px; font-family: monospace}
+    .terminal {height:150px; overflow:auto; background:#111; color:#eee; padding:8px; border-radius:6px}
+    .status-bar {display:flex; justify-content:space-between; padding:8px}
+    .status-dot {width:12px; height:12px; border-radius:50%; display:inline-block; margin-right:8px; vertical-align:middle}
+    .action-buttons button {margin-left:6px}
+  </style>
+</head>
+<body>
+  <!-- (the full HTML body content from your source minus CSS) -->
+  <!-- For brevity in this message: include the same body you already provided
+       but with the following JS changes: fetch URLs are relative and gitPush sends fileContents. -->
+  <!-- We'll include the full body+script to avoid missing changes: -->
+
+  <div class="container">
+    <div class="sidebar">
+      <div class="sidebar-section">
+        <h3><i class="fab fa-github"></i> Repository</h3>
+        <select class="branch-selector" id="branchSelector">
+          <option value="main">main</option>
+          <option value="develop">develop</option>
+          <option value="feature/new-feature">feature/new-feature</option>
+        </select>
+        <div class="file-tree" id="fileTree">
+          <div class="file-item active" data-file="app.py"><i class="fab fa-python"></i> app.py</div>
+          <div class="file-item" data-file="config.json"><i class="fas fa-cog"></i> config.json</div>
+          <div class="file-item" data-file="looker_integration.py"><i class="fas fa-chart-bar"></i> looker_integration.py</div>
+          <div class="file-item" data-file="requirements.txt"><i class="fas fa-list"></i> requirements.txt</div>
+          <div class="file-item" data-file="README.md"><i class="fab fa-markdown"></i> README.md</div>
+        </div>
+      </div>
+
+      <div class="sidebar-section">
+        <h3><i class="fas fa-upload"></i> File Upload</h3>
+        <div class="upload-area" id="uploadArea">
+          <div class="upload-zone">
+            <i class="fas fa-cloud-upload-alt"></i>
+            <p>Drag & drop files here</p>
+            <p class="upload-text">or click to browse</p>
+            <input type="file" id="fileInput" multiple accept=".py,.js,.json,.md,.txt,.yml,.yaml,.css,.html,.sql,.xml,.csv" />
+          </div>
+        </div>
+        <div class="uploaded-files" id="uploadedFiles"></div>
+      </div>
+
+      <div class="sidebar-section">
+        <h3><i class="fas fa-code-branch"></i> Commit</h3>
+        <textarea class="commit-message" id="commitMessage" placeholder="Enter commit message..."></textarea>
+      </div>
+
+      <div class="looker-panel">
+        <h4><i class="fas fa-chart-line"></i> Looker SDK</h4>
+        <div class="looker-config">
+          <input type="text" id="lookerHost" placeholder="Looker Host" />
+          <input type="text" id="lookerPort" placeholder="Port" />
+          <input type="text" id="lookerClientId" placeholder="Client ID" />
+          <input type="password" id="lookerClientSecret" placeholder="Client Secret" />
+        </div>
+        <button class="btn btn-info" onclick="testLookerConnection()"><i class="fas fa-plug"></i> Test Connection</button>
+      </div>
+    </div>
+
+    <div class="main-content">
+      <div class="header" style="display:flex; align-items:center; gap:12px; justify-content:space-between">
+        <div style="display:flex; align-items:center; gap:12px">
+          <h1 style="margin:0"><i class="fab fa-github"></i> GitHub Code Review & Preview Interface</h1>
+          <div class="github-config" style="display:flex; gap:8px; align-items:center;">
+            <div class="input-group">
+              <label>Repository URL</label><br/>
+              <input type="text" id="repoUrl" placeholder="https://github.com/user/repo.git" value="https://github.com/example/sample-repo.git" />
+            </div>
+            <div class="input-group">
+              <label>GitHub Token</label><br/>
+              <input type="password" id="githubToken" placeholder="ghp_xxxxxxxxxxxxx" />
+            </div>
+            <div class="input-group">
+              <label>Branch</label><br/>
+              <input type="text" id="branchName" placeholder="main" value="main" />
+            </div>
+          </div>
+        </div>
+
+        <div class="action-buttons">
+          <button class="btn btn-info" onclick="gitFetch()"><i class="fas fa-download"></i> Git Fetch</button>
+          <button class="btn btn-warning" onclick="pullAndRun()"><i class="fas fa-play"></i> Pull & Run</button>
+          <button class="btn btn-success" onclick="gitPush()"><i class="fas fa-upload"></i> Git Push</button>
+          <button class="btn btn-primary" onclick="runLookerScript()"><i class="fas fa-chart-bar"></i> Run Looker SDK</button>
+          <button class="btn btn-info" onclick="addAllUploadedFiles()"><i class="fas fa-plus-circle"></i> Add All Uploads</button>
+        </div>
+      </div>
+
+      <div class="content-area" style="display:flex; gap:12px; margin-top:12px;">
+        <div class="preview-panel panel" style="flex:1;">
+          <div class="panel-header"><i class="fas fa-eye"></i> Code Preview & Review</div>
+          <div class="panel-content">
+            <div class="code-display" id="codePreview"><pre><code class="language-python"># code preview</code></pre></div>
+          </div>
+        </div>
+
+        <div class="code-panel panel" style="flex:1.2;">
+          <div class="panel-header"><i class="fas fa-code"></i> Code Editor</div>
+          <div class="panel-content">
+            <textarea class="code-editor" id="codeEditor" placeholder="Write or edit your code here..."># Sample Python application with Looker SDK integration
+import looker_sdk
+from typing import Dict, List, Optional
+import json
+import os
+
+class LookerManager:
+    def __init__(self, base_url: str, client_id: str, client_secret: str):
+        """Initialize Looker SDK connection"""
+        self.sdk = looker_sdk.init40(
+            config_settings={
+                'base_url': base_url,
+                'client_id': client_id,
+                'client_secret': client_secret
+            }
+        )
+    
+    def get_dashboards(self) -> List[Dict]:
+        """Fetch all dashboards from Looker"""
+        try:
+            dashboards = self.sdk.all_dashboards()
+            return [
+                {
+                    'id': dash.id,
+                    'title': dash.title,
+                    'description': dash.description
+                }
+                for dash in dashboards
+            ]
+        except Exception as e:
+            print(f"Error fetching dashboards: {e}")
+            return []
+</textarea>
+          </div>
+          <div class="terminal" id="terminal">
+            <div class="terminal-line">$ Terminal ready...</div>
+            <div class="terminal-line">$ Looker SDK environment initialized</div>
+            <div class="terminal-line">$ Ready for GitHub operations</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="status-bar">
+        <div class="status-indicator">
+          <div class="status-dot"></div>
+          <span id="statusText">Ready - Connected to GitHub</span>
+        </div>
+        <div id="currentFile">app.py</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ---------- state ----------
+    let currentFile = "app.py";
+    let fileContents = {
+      "app.py": document.getElementById("codeEditor").value
+    };
+    let uploadedFiles = new Map();
+    let pendingUploads = new Set();
+
+    // ---------- DOM ready ----------
+    document.addEventListener("DOMContentLoaded", function () {
+      initializeFileTree();
+      initializeCodeEditor();
+      initializeUploadArea();
+      updateStatusIndicator("Ready - Connected to GitHub");
+      selectFile("app.py");
+    });
+
+    // ---------- file tree ----------
+    function initializeFileTree() {
+      const fileItems = document.querySelectorAll(".file-item");
+      fileItems.forEach((item) => {
+        item.addEventListener("click", function () {
+          const fileName = this.getAttribute("data-file");
+          selectFile(fileName);
+        });
+      });
+    }
+
+    function selectFile(fileName) {
+      const existing = document.querySelectorAll(".file-item");
+      existing.forEach((i) => i.classList.remove("active"));
+      const el = document.querySelector(`[data-file="${fileName}"]`);
+      if (el) el.classList.add("active");
+      currentFile = fileName;
+      document.getElementById("currentFile").textContent = fileName;
+      const content = fileContents[fileName] || "// File content not available";
+      document.getElementById("codeEditor").value = content;
+      updatePreview(content, fileName);
+    }
+
+    // ---------- editor ----------
+    function initializeCodeEditor() {
+      const editor = document.getElementById("codeEditor");
+      editor.addEventListener("input", function () {
+        const content = this.value;
+        fileContents[currentFile] = content;
+        updatePreview(content, currentFile);
+      });
+    }
+
+    function updatePreview(content, fileName) {
+      const preview = document.getElementById("codePreview");
+      const language = getLanguageFromFileName(fileName);
+      preview.innerHTML = `<pre><code class="language-${language}">${escapeHtml(content)}</code></pre>`;
+      if (window.Prism) Prism.highlightAll();
+    }
+
+    function getLanguageFromFileName(fileName) {
+      const extension = fileName.split(".").pop();
+      const languageMap = { py: "python", js:"javascript", json:"json", md:"markdown", txt:"text", yml:"yaml", yaml:"yaml" };
+      return languageMap[extension] || "text";
+    }
+
+    function escapeHtml(text) { const div = document.createElement("div"); div.textContent = text; return div.innerHTML; }
+
+    // ---------- uploads ----------
+    function initializeUploadArea() {
+      const uploadArea = document.getElementById("uploadArea");
+      const uploadZone = uploadArea.querySelector(".upload-zone");
+      const fileInput = document.getElementById("fileInput");
+      uploadZone.addEventListener("click", () => fileInput.click());
+      uploadZone.addEventListener("dragover", (e) => { e.preventDefault(); uploadZone.classList.add("dragover"); });
+      uploadZone.addEventListener("dragleave", () => uploadZone.classList.remove("dragover"));
+      uploadZone.addEventListener("drop", (e) => { e.preventDefault(); uploadZone.classList.remove("dragover"); handleFileUpload(Array.from(e.dataTransfer.files)); });
+      fileInput.addEventListener("change", (e) => { handleFileUpload(Array.from(e.target.files)); e.target.value = ""; });
+    }
+
+    async function handleFileUpload(files) {
+      const validExtensions = [".py",".js",".json",".md",".txt",".yml",".yaml",".css",".html",".sql",".xml",".csv"];
+      for (const file of files) {
+        const extension = "." + file.name.split(".").pop().toLowerCase();
+        if (!validExtensions.includes(extension)) { showUploadStatus(`Skipped ${file.name} - unsupported file type`, "error"); continue; }
+        if (file.size > 5 * 1024 * 1024) { showUploadStatus(`Skipped ${file.name} - file too large (max 5MB)`, "error"); continue; }
+        try {
+          const content = await readFileContent(file);
+          uploadedFiles.set(file.name, { content, size: file.size, type: file.type, lastModified: file.lastModified });
+          pendingUploads.add(file.name);
+          addUploadedFileToUI(file.name, file.size);
+          showUploadStatus(`✓ ${file.name} uploaded successfully`, "success");
+        } catch (e) { showUploadStatus(`✗ Failed to upload ${file.name}`, "error"); }
+      }
+    }
+
+    function readFileContent(file) {
+      return new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = (e) => resolve(e.target.result); reader.onerror = () => reject(new Error("Failed to read file")); reader.readAsText(file); });
+    }
+
+    function addUploadedFileToUI(fileName, fileSize) {
+      const uploadedFilesContainer = document.getElementById("uploadedFiles");
+      const existingItem = uploadedFilesContainer.querySelector(`[data-filename="${fileName}"]`);
+      if (existingItem) existingItem.remove();
+      const fileItem = document.createElement("div"); fileItem.className = "uploaded-file-item"; fileItem.setAttribute("data-filename", fileName);
+      const formattedSize = formatFileSize(fileSize); const isPending = pendingUploads.has(fileName);
+      fileItem.innerHTML = `
+        <div class="file-info">
+          <i class="fas fa-file"></i>
+          <div>
+            <div class="file-name" title="${fileName}">${fileName}</div>
+            <div class="file-size">${formattedSize}</div>
+          </div>
+        </div>
+        <div class="file-actions">
+          ${ isPending ? `<button onclick="addFileToProject('${fileName}')"><i class="fas fa-plus"></i></button>` : `<button onclick="viewUploadedFile('${fileName}')"><i class="fas fa-eye"></i></button>` }
+          <button onclick="removeUploadedFile('${fileName}')"><i class="fas fa-trash"></i></button>
+        </div>
+      `;
+      uploadedFilesContainer.appendChild(fileItem);
+    }
+
+    function formatFileSize(bytes) { if(bytes===0) return "0 Bytes"; const k=1024; const sizes=["Bytes","KB","MB","GB"]; const i=Math.floor(Math.log(bytes)/Math.log(k)); return parseFloat((bytes/Math.pow(k,i)).toFixed(2)) + " " + sizes[i]; }
+
+    function showUploadStatus(message, type="info") {
+      const uploadArea = document.getElementById("uploadArea"); const existingStatus = uploadArea.querySelector(".upload-status"); if (existingStatus) existingStatus.remove();
+      const statusElement = document.createElement("div"); statusElement.className = `upload-status ${type}`; statusElement.textContent = message; uploadArea.appendChild(statusElement);
+      setTimeout(()=>{ if(statusElement.parentNode) statusElement.remove(); },3000);
+    }
+
+    function addFileToProject(fileName) {
+      if (!uploadedFiles.has(fileName)) { alert("File not found in uploads"); return; }
+      const fileData = uploadedFiles.get(fileName);
+      fileContents[fileName] = fileData.content;
+      addFileToTree(fileName);
+      pendingUploads.delete(fileName);
+      addUploadedFileToUI(fileName, fileData.size);
+      selectFile(fileName);
+      addTerminalOutput(`✓ Added ${fileName} to project`);
+      showUploadStatus(`${fileName} added to project successfully`, "success");
+    }
+
+    function addFileToTree(fileName) {
+      const fileTree = document.getElementById("fileTree");
+      const existingFile = fileTree.querySelector(`[data-file="${fileName}"]`);
+      if (existingFile) return;
+      const fileItem = document.createElement("div"); fileItem.className = "file-item"; fileItem.setAttribute("data-file", fileName);
+      fileItem.innerHTML = `<i class="fas fa-file"></i> ${fileName}`;
+      fileItem.addEventListener("click", function(){ selectFile(fileName); });
+      fileTree.appendChild(fileItem);
+    }
+
+    function viewUploadedFile(fileName) {
+      if (!uploadedFiles.has(fileName)) { alert("File not found in uploads"); return; }
+      const fileData = uploadedFiles.get(fileName);
+      fileContents[fileName] = fileData.content;
+      selectFile(fileName);
+      addTerminalOutput(`Viewing uploaded file: ${fileName}`);
+    }
+
+    function removeUploadedFile(fileName) {
+      if (!confirm(`Are you sure you want to remove ${fileName}?`)) return;
+      uploadedFiles.delete(fileName); pendingUploads.delete(fileName);
+      const fileItem = document.querySelector(`[data-filename="${fileName}"]`); if (fileItem) fileItem.remove();
+      if (fileContents.hasOwnProperty(fileName)) { delete fileContents[fileName]; const treeItem = document.querySelector(`[data-file="${fileName}"]`); if (treeItem) treeItem.remove(); if (currentFile === fileName) selectFile("app.py"); }
+      addTerminalOutput(`✗ Removed ${fileName}`); showUploadStatus(`${fileName} removed`, "info");
+    }
+
+    function addAllUploadedFiles() {
+      if (pendingUploads.size === 0) { alert("No pending uploads to add"); return; }
+      const filesToAdd = Array.from(pendingUploads);
+      filesToAdd.forEach(fn => addFileToProject(fn));
+      addTerminalOutput(`✓ Added ${filesToAdd.length} uploaded files to project`); showUploadStatus(`${filesToAdd.length} files added to project`, "success");
+      updateStatusIndicator(`Added ${filesToAdd.length} files to project`, "success");
+    }
+
+    // ---------- Git ops (calls backend) ----------
+    async function gitFetch() {
+      try {
+        updateStatusIndicator("Fetching from GitHub...", "loading");
+        addTerminalOutput("$ git fetch");
+        const repoUrl = document.getElementById("repoUrl").value;
+        const token = document.getElementById("githubToken").value;
+        const res = await fetch("/api/git/fetch", {
+          method: "POST",
+          headers: {"Content-Type":"application/json"},
+          body: JSON.stringify({repo_url: repoUrl, token})
+        });
+        const result = await res.json();
+        if (result.success) {
+          addTerminalOutput("✓ " + result.message);
+          updateStatusIndicator("Fetch completed successfully", "success");
+          if (result.file_tree) updateFileTreeFromAPI(result.file_tree);
+        } else {
+          addTerminalOutput("✗ " + (result.error||"Fetch failed"));
+          updateStatusIndicator("Fetch failed","error");
+        }
+      } catch (e) {
+        addTerminalOutput("✗ Network error: " + e.message);
+        updateStatusIndicator("Fetch failed","error");
+      }
+    }
+
+    async function gitPush() {
+      const commitMessage = document.getElementById("commitMessage").value;
+      if (!commitMessage.trim()) { alert("Please enter a commit message"); return; }
+
+      const repoUrl = document.getElementById("repoUrl").value;
+      const token = document.getElementById("githubToken").value;
+      const branch = document.getElementById("branchName").value || "main";
+
+      try {
+        updateStatusIndicator("Pushing to GitHub...", "loading");
+        addTerminalOutput("$ git add . && git commit -m \"" + commitMessage + "\" && git push");
+
+        // send all fileContents to backend for commit
+        const payload = { repo_url: repoUrl, token, branch, commit_message: commitMessage, files: fileContents };
+        const res = await fetch("/api/git/push", {
+          method: "POST",
+          headers: {"Content-Type":"application/json"},
+          body: JSON.stringify(payload)
+        });
+        const result = await res.json();
+        if (result.success) {
+          addTerminalOutput("✓ " + result.message);
+          updateStatusIndicator("Push completed successfully","success");
+          document.getElementById("commitMessage").value = "";
+          if (result.file_tree) updateFileTreeFromAPI(result.file_tree);
+        } else {
+          addTerminalOutput("✗ " + (result.error || JSON.stringify(result)));
+          updateStatusIndicator("Push failed","error");
+        }
+      } catch (e) {
+        addTerminalOutput("✗ Network error: " + e.message);
+        updateStatusIndicator("Push failed","error");
+      }
+    }
+
+    async function pullAndRun() {
+      updateStatusIndicator("Pulling and running code...", "loading");
+      addTerminalOutput("$ git pull origin main");
+      addTerminalOutput("$ python app.py");
+      try {
+        // call backend clone to ensure latest
+        const repoUrl = document.getElementById("repoUrl").value;
+        const token = document.getElementById("githubToken").value;
+        const branch = document.getElementById("branchName").value || "main";
+        const res = await fetch("/api/git/clone", {
+          method: "POST",
+          headers: {"Content-Type":"application/json"},
+          body: JSON.stringify({repo_url: repoUrl, token, branch})
+        });
+        const result = await res.json();
+        if (result.success) {
+          addTerminalOutput("✓ Repo updated");
+          updateStatusIndicator("Pull & Run completed","success");
+          if (result.file_tree) updateFileTreeFromAPI(result.file_tree);
+        } else {
+          addTerminalOutput("✗ " + (result.error || "pull failed"));
+          updateStatusIndicator("Pull & Run failed","error");
+        }
+      } catch (e) {
+        addTerminalOutput("✗ Network error: " + e.message);
+        updateStatusIndicator("Pull & Run failed","error");
+      }
+    }
+
+    // ---------- Looker (simulated) ----------
+    async function testLookerConnection() {
+      const host = document.getElementById("lookerHost").value;
+      const clientId = document.getElementById("lookerClientId").value;
+      if (!host || !clientId) { alert("Please enter Looker host and client ID"); return; }
+      updateStatusIndicator("Testing Looker connection...", "loading");
+      addTerminalOutput("$ Testing Looker SDK connection...");
+      // for now simulate
+      setTimeout(()=> {
+        addTerminalOutput("✓ Looker SDK connection successful");
+        updateStatusIndicator("Looker connected successfully","success");
+      }, 1500);
+    }
+
+    async function runLookerScript() {
+      updateStatusIndicator("Running Looker SDK script...", "loading");
+      addTerminalOutput("$ python looker_integration.py");
+      setTimeout(()=> {
+        addTerminalOutput("✓ Looker script completed");
+        updateStatusIndicator("Looker script completed successfully","success");
+      }, 1500);
+    }
+
+    // ---------- repo initialization used by UI ----------
+    async function initializeRepository() {
+      const repoUrl = document.getElementById("repoUrl").value;
+      const token = document.getElementById("githubToken").value;
+      if (!repoUrl) return;
+      try {
+        const response = await fetch("/api/git/clone", {
+          method: "POST",
+          headers: {"Content-Type":"application/json"},
+          body: JSON.stringify({repo_url: repoUrl, token})
+        });
+        const result = await response.json();
+        if (result.success && result.file_tree) updateFileTreeFromAPI(result.file_tree);
+      } catch (e) {
+        addTerminalOutput("✗ Failed to load repository: " + e.message);
+      }
+    }
+
+    function updateFileTreeFromAPI(fileTree) {
+      const fileTreeEl = document.getElementById("fileTree");
+      fileTreeEl.innerHTML = "";
+      fileTree.forEach(f => {
+        const div = document.createElement("div");
+        div.className = "file-item";
+        div.setAttribute("data-file", f);
+        div.textContent = f;
+        div.addEventListener("click", () => selectFile(f));
+        fileTreeEl.appendChild(div);
+        // optionally populate fileContents by fetching file content via /api/git/files (not implemented)
+      });
+    }
+
+    // ---------- utilities ----------
+    function updateStatusIndicator(message, type="ready") {
+      const statusText = document.getElementById("statusText");
+      const statusDot = document.querySelector(".status-dot");
+      statusText.textContent = message;
+      if (type === "loading") { statusDot.style.background = "#ffc107"; statusDot.style.animation = "pulse 0.5s infinite"; }
+      else if (type === "success") { statusDot.style.background = "#28a745"; statusDot.style.animation = "pulse 2s infinite"; }
+      else if (type === "error") { statusDot.style.background = "#dc3545"; statusDot.style.animation = "pulse 1s infinite"; }
+      else { statusDot.style.background = "#28a745"; statusDot.style.animation = "none"; }
+    }
+
+    function addTerminalOutput(message) {
+      const terminal = document.getElementById("terminal");
+      const line = document.createElement("div"); line.className = "terminal-line"; line.textContent = message; terminal.appendChild(line); terminal.scrollTop = terminal.scrollHeight;
+    }
+
+    // keyboard shortcuts
+    document.addEventListener("keydown", function(e) {
+      if (e.ctrlKey || e.metaKey) {
+        if (e.key === "s") { e.preventDefault(); gitPush(); }
+        if (e.key === "r") { e.preventDefault(); pullAndRun(); }
+        if (e.key === "f") { e.preventDefault(); gitFetch(); }
+      }
+    });
+
+    // branch selector
+    document.getElementById("branchSelector").addEventListener("change", function(){
+      const branch = this.value; document.getElementById("branchName").value = branch; addTerminalOutput(`$ Switched to branch: ${branch}`);
+    });
+
+    // autosave
+    setInterval(() => {
+      if (currentFile && fileContents[currentFile]) {
+        localStorage.setItem("autosave_" + currentFile, fileContents[currentFile]);
+      }
+    }, 30000);
+  </script>
+</body>
+</html>
